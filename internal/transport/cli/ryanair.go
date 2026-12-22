@@ -61,7 +61,7 @@ func newRyanairCmd(
 	}
 
 	searchCmd.Flags().StringVar(&origin, "origin", "BBU", "Origin airport IATA code")
-	searchCmd.Flags().StringVar(&destination, "destination", "GRO", "Destination airport IATA code")
+	searchCmd.Flags().StringVar(&destination, "destination", "GRO", "Destination airport IATA code (or ANY for all destinations)")
 	searchCmd.Flags().StringVar(&dateOut, "date", "2026-06-24", "Departure date (YYYY-MM-DD)")
 	searchCmd.Flags().StringVar(&dateIn, "return-date", "", "Return date (YYYY-MM-DD, optional)")
 	searchCmd.Flags().IntVar(&adults, "adults", 1, "Number of adults")
@@ -119,7 +119,46 @@ func newRyanairCmd(
 		},
 	}
 
+	// ryanair explore
+	var (
+		exploreOrigin     string
+		exploreDate       string
+		exploreAdults     int
+		exploreFlexBefore int
+		exploreFlexAfter  int
+	)
+
+	exploreCmd := &cobra.Command{
+		Use:   "explore",
+		Short: "Find all destinations and lowest fares from an origin airport on a date",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			criteria := domain.FlightSearchCriteria{
+				Origin:         exploreOrigin,
+				Destination:    "ANY",
+				DepartureDate:  exploreDate,
+				Adults:         exploreAdults,
+				FlexDaysBefore: exploreFlexBefore,
+				FlexDaysAfter:  exploreFlexAfter,
+			}
+
+			results, err := searchUC.SearchRyanair(cmd.Context(), criteria)
+			if err != nil {
+				return err
+			}
+
+			presenter.PrintFlightOffers(results)
+			return nil
+		},
+	}
+
+	exploreCmd.Flags().StringVar(&exploreOrigin, "origin", "BCN", "Origin airport IATA code")
+	exploreCmd.Flags().StringVar(&exploreDate, "date", "2026-11-25", "Departure date (YYYY-MM-DD)")
+	exploreCmd.Flags().IntVar(&exploreAdults, "adults", 1, "Number of adults")
+	exploreCmd.Flags().IntVar(&exploreFlexBefore, "flex-before", 0, "Flex days before")
+	exploreCmd.Flags().IntVar(&exploreFlexAfter, "flex-after", 0, "Flex days after")
+
 	ryanairCmd.AddCommand(searchCmd)
+	ryanairCmd.AddCommand(exploreCmd)
 	ryanairCmd.AddCommand(airportsCmd)
 	ryanairCmd.AddCommand(routesCmd)
 	ryanairCmd.AddCommand(datesCmd)

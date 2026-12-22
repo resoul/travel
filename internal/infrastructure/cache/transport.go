@@ -2,9 +2,12 @@ package cache
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -38,12 +41,10 @@ func NewCachedTransport(base http.RoundTripper, c Cache, ttl time.Duration) http
 
 // RoundTrip executes the HTTP request or returns cached response if available.
 func (t *CachedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// Only cache GET and HEAD requests
-	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+	cacheKey, ok := buildCacheKey(req)
+	if !ok {
 		return t.base.RoundTrip(req)
 	}
-
-	cacheKey := "http:" + req.URL.String()
 
 	if cachedData, found, err := t.c.Get(cacheKey); err == nil && found {
 		var payload httpCachePayload
@@ -98,4 +99,37 @@ func (t *CachedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return resp, nil
+}
+
+func buildCacheKey(req *http.Request) (string, bool) {
+	switch req.Method {
+	case http.MethodGet, http.MethodHead:
+		return "http:" + req.URL.String(), true
+	case http.MethodPost:
+		if isAuthURL(req.URL.String()) {
+			return "", false
+		}
+		var bodyBytes []byte
+		if req.Body != nil {
+			var err error
+			bodyBytes, err = io.ReadAll(req.Body)
+			_ = req.Body.Close()
+			if err != nil {
+				return "", false
+			}
+			req.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+			req.GetBody = func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(bodyBytes)), nil
+			}
+		}
+		sum := sha256.Sum256(bodyBytes)
+		return "http:POST:" + req.URL.String() + ":" + hex.EncodeToString(sum[:]), true
+	default:
+		return "", false
+	}
+}
+
+func isAuthURL(rawURL string) bool {
+	low := strings.ToLower(rawURL)
+	return strings.Contains(low, "login") || strings.Contains(low, "auth") || strings.Contains(low, "token")
 }

@@ -6,12 +6,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/resoul/travel/internal/domain"
 )
 
-const farfndBaseURL = "https://services-api.ryanair.com/farfnd/3"
+const (
+	farfndBaseURL = "https://services-api.ryanair.com/farfnd/3"
+	farfndV4URL   = "https://www.ryanair.com/api/farfnd/v4/oneWayFares"
+)
 
 // SearchFlights fetches available fares and returns domain FlightOffers.
 func (c *Client) SearchFlights(ctx context.Context, criteria domain.FlightSearchCriteria) ([]domain.FlightOffer, error) {
@@ -32,14 +38,30 @@ func (c *Client) SearchFlights(ctx context.Context, criteria domain.FlightSearch
 		adults = 1
 	}
 
-	params := url.Values{}
-	params.Set("departureAirportIataCode", criteria.Origin)
-	params.Set("arrivalAirportIataCode", criteria.Destination)
-	params.Set("outboundDepartureDateFrom", dateFrom)
-	params.Set("outboundDepartureDateTo", dateTo)
-	params.Set("currency", "EUR")
+	dest := strings.ToUpper(strings.TrimSpace(criteria.Destination))
+	isExplore := dest == "" || dest == "ANY"
 
-	apiURL := fmt.Sprintf("%s/oneWayFares?%s", farfndBaseURL, params.Encode())
+	var apiURL string
+	if isExplore {
+		params := url.Values{}
+		params.Set("departureAirportIataCode", strings.ToUpper(strings.TrimSpace(criteria.Origin)))
+		params.Set("outboundDepartureDateFrom", dateFrom)
+		params.Set("outboundDepartureDateTo", dateTo)
+		params.Set("outboundDepartureDaysOfWeek", "MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY,SUNDAY")
+		params.Set("outboundDepartureTimeFrom", "00:00")
+		params.Set("outboundDepartureTimeTo", "23:59")
+		params.Set("adultPaxCount", strconv.Itoa(adults))
+		params.Set("market", "en-ie")
+		apiURL = fmt.Sprintf("%s?%s", farfndV4URL, params.Encode())
+	} else {
+		params := url.Values{}
+		params.Set("departureAirportIataCode", criteria.Origin)
+		params.Set("arrivalAirportIataCode", criteria.Destination)
+		params.Set("outboundDepartureDateFrom", dateFrom)
+		params.Set("outboundDepartureDateTo", dateTo)
+		params.Set("currency", "EUR")
+		apiURL = fmt.Sprintf("%s/oneWayFares?%s", farfndBaseURL, params.Encode())
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
@@ -103,6 +125,12 @@ func (c *Client) SearchFlights(ctx context.Context, criteria domain.FlightSearch
 			},
 			IsAvailable: true,
 			Status:      "available",
+		})
+	}
+
+	if isExplore {
+		sort.Slice(offers, func(i, j int) bool {
+			return offers[i].Price.Amount < offers[j].Price.Amount
 		})
 	}
 

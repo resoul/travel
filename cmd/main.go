@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -52,9 +53,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Warning: cache initialization failed: %v\n", err)
 	}
 
-	var cachedTransport http.RoundTripper
+	rateLimitedTransport := cache.NewRateLimitedTransport(http.DefaultTransport, filepath.Join(cacheDir, "ratelimit"))
+
+	var cachedTransport http.RoundTripper = rateLimitedTransport
 	if fileCache != nil {
-		cachedTransport = cache.NewCachedTransport(http.DefaultTransport, fileCache, 1*time.Hour)
+		cachedTransport = cache.NewCachedTransport(rateLimitedTransport, fileCache, 1*time.Hour)
 	}
 
 	ryanairClient := ryanair.NewClient(cachedTransport)
